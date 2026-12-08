@@ -1,0 +1,27 @@
+# 컨테이너별 CPU·메모리 제한 (기본 구성에는 제한이 없다).
+# 쓰는 법: .env 에 COMPOSE_FILE=docker-compose.yml:docker-compose.limits.yml 을 넣거나
+#          COMPOSE_FILE=docker-compose.yml:docker-compose.limits.yml make up
+# 메모리 합계 ≈ 9.9GB (Docker Desktop 10GB 할당 기준). CPU 는 경합을 보려는 실험에서만 켠다.
+# 주의: 메모리 제한에는 페이지 캐시도 포함된다(브로커는 제한에 닿으면 캐시가 먼저 회수된다).
+services:
+  kafka-1: &broker
+    mem_limit: 1536m
+    # cpus: 1.5
+  kafka-2: *broker
+  kafka-3: *broker
+  connect:
+    mem_limit: 1280m
+  postgres:
+    mem_limit: 1g
+  generator:
+    mem_limit: 1g
+  aggregator:
+    mem_limit: 768m
+  prometheus:
+    mem_limit: 768m
+  grafana:
+    mem_limit: 256m
+  cadvisor:
+    mem_limit: 256m
+  kafka-exporter:
+    mem_limit: 64m

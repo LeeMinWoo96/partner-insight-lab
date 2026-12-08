@@ -1,0 +1,18 @@
+# docker-compose.override.yml 로 복사하면 `docker compose up` 이 자동으로 병합한다(이 파일은 git 에 안 올라감).
+# 클라이언트 설정은 코드 수정 없이 환경 변수로 바꾼다:
+#   PRODUCER_<KEY>            모든 생성기 프로듀서   예) PRODUCER_LINGER_MS → linger.ms
+#   PRODUCER_<STREAM>__<KEY>  특정 스트림만          예) PRODUCER_POS__COMPRESSION_TYPE → gen-pos 의 compression.type
+#   CONSUMER_<KEY>            집계 컨슈머            예) CONSUMER_MAX_POLL_RECORDS → max.poll.records
+# 또는 config/clients/producer.properties, producer.<stream>.properties, consumer.properties 를 고친다.
+services:
+  generator:
+    environment:
+      PRODUCER_LINGER_MS: "20"
+      PRODUCER_POS__COMPRESSION_TYPE: "lz4"
+  aggregator:
+    environment:
+      CONSUMER_MAX_POLL_RECORDS: "100"
+  # 브로커 설정도 같은 방식: KAFKA_<KEY> → <key> (예: KAFKA_NUM_IO_THREADS → num.io.threads)
+  # kafka-1:
+  #   environment:
+  #     KAFKA_NUM_IO_THREADS: "8"

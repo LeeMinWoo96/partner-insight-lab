@@ -1,0 +1,61 @@
+# 기본 scrape_interval(1m)로는 수 분짜리 실험의 변화를 볼 수 없어 5s 로 둔다 (docs/config.md).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-1:9404", "kafka-2:9404", "kafka-3:9404"]
+    relabel_configs: &host
+      - source_labels: [__address__]
+        regex: "([^:]+):\\d+"
+        target_label: instance
+        replacement: "$1"
+
+  - job_name: connect
+    static_configs:
+      - targets: ["connect:9404"]
+    relabel_configs: *host
+
+  # 생성기·집계기: 9404 = Kafka 클라이언트 JMX + JVM, 9405 = 앱 지표
+  # 집계기는 --scale 로 여러 대가 될 수 있어 DNS 로 모두 찾는다
+  - job_name: generator
+    dns_sd_configs:
+      - names: ["generator"]
+        type: A
+        port: 9404
+      - names: ["generator"]
+        type: A
+        port: 9405
+    relabel_configs: &dnshost
+      - source_labels: [__meta_dns_name]
+        target_label: service
+
+  - job_name: aggregator
+    dns_sd_configs:
+      - names: ["aggregator"]
+        type: A
+        port: 9404
+      - names: ["aggregator"]
+        type: A
+        port: 9405
+    relabel_configs: *dnshost
+
+  - job_name: kafka-exporter
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # compose 서비스 이름을 service 라벨로
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: service
+      - regex: container_label_com_docker_compose_service
+        action: labeldrop
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

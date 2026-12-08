@@ -165,6 +165,7 @@ services:
     command: ["verify"]
     profiles: ["tools"]
     environment:
+      JAVA_OPTS: "-Dorg.slf4j.simpleLogger.log.org.apache.kafka=warn"
       KAFKA_BOOTSTRAP_SERVERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
       SHOP_JDBC_URL: "jdbc:postgresql://postgres:5432/shop?user=postgres&password=postgres"
       INSIGHTS_JDBC_URL: "jdbc:postgresql://postgres:5432/insights?user=postgres&password=postgres"
@@ -207,6 +208,8 @@ services:
       - "--kafka.server=kafka-2:9092"
       - "--kafka.server=kafka-3:9092"
       - "--kafka.version=3.9.0"
+      # Connect 그룹(connect-cluster)의 할당 정보는 컨슈머 프로토콜 형식이 아니라 디코딩에 실패하므로 제외
+      - "--group.filter=^sales-aggregator$$"
     restart: on-failure
 
   cadvisor:
@@ -220,7 +223,7 @@ services:
       - "--whitelisted_container_labels=com.docker.compose.service"
     volumes:
       - /:/rootfs:ro
-      - /var/run:/var/run:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
