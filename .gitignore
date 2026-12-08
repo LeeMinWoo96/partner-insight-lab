@@ -4,3 +4,9 @@ lab-gm/
 .env
 *.local.*
 data/
+
+# 로컬 덮어쓰기(자동 병합됨). 예시는 docker-compose.override.example.yml
+docker-compose.override.yml
+# 빌드 산출물
+apps/build/
+apps/.gradle/

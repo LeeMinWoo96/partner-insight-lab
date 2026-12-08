@@ -1,0 +1,51 @@
+# 프로듀서·컨슈머·Connect·Debezium JMX → Prometheus.
+# 지표 이름은 공식 문서 이름을 그대로 따른다: batch-size-avg → kafka_producer_producer_metrics_batch_size_avg
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  - "kafka.producer:*"
+  - "kafka.consumer:*"
+  - "kafka.connect:*"
+  - "debezium.postgres:*"
+excludeObjectNames:
+  # 노드(브로커 연결)별 지표는 계열 수만 늘린다
+  - "kafka.producer:type=producer-node-metrics,*"
+  - "kafka.consumer:type=consumer-node-metrics,*"
+  - "kafka.producer:type=app-info,*"
+  - "kafka.consumer:type=app-info,*"
+  - "kafka.connect:type=app-info,*"
+rules:
+  - pattern: 'kafka.(producer|consumer)<type=([^,>]+), client-id=([^,>]+), topic=([^,>]+), partition=([^,>]+)><>([^:]+):'
+    name: kafka_$1_$2_$6
+    type: GAUGE
+    labels: { client_id: "$3", topic: "$4", partition: "$5" }
+  - pattern: 'kafka.(producer|consumer)<type=([^,>]+), client-id=([^,>]+), topic=([^,>]+)><>([^:]+):'
+    name: kafka_$1_$2_$5
+    type: GAUGE
+    labels: { client_id: "$3", topic: "$4" }
+  - pattern: 'kafka.(producer|consumer)<type=([^,>]+), client-id=([^,>]+)><>([^:]+):'
+    name: kafka_$1_$2_$4
+    type: GAUGE
+    labels: { client_id: "$3" }
+
+  - pattern: 'kafka.connect<type=([^,>]+), connector=([^,>]+), task=([^,>]+)><>([^:]+):'
+    name: kafka_connect_$1_$4
+    type: GAUGE
+    labels: { connector: "$2", task: "$3" }
+  - pattern: 'kafka.connect<type=([^,>]+), connector=([^,>]+)><>([^:]+):'
+    name: kafka_connect_$1_$3
+    type: GAUGE
+    labels: { connector: "$2" }
+  - pattern: 'kafka.connect<type=([^,>]+), client-id=([^,>]+)><>([^:]+):'
+    name: kafka_connect_$1_$3
+    type: GAUGE
+    labels: { client_id: "$2" }
+  - pattern: 'kafka.connect<type=([^,>]+)><>([^:]+):'
+    name: kafka_connect_$1_$2
+    type: GAUGE
+
+  # Debezium: MilliSecondsBehindSource, TotalNumberOfEventsSeen, QueueRemainingCapacity ...
+  - pattern: 'debezium.postgres<type=connector-metrics, context=([^,>]+), server=([^,>]+)[^>]*><>([^:]+):'
+    name: debezium_postgres_$3
+    type: GAUGE
+    labels: { context: "$1", server: "$2" }

@@ -1,0 +1,64 @@
+# 브로커 JMX → Prometheus. 대시보드에 쓰는 MBean만 골라 스크레이프 비용을 줄인다.
+# 규칙은 위에서부터 처음 맞는 것 하나만 적용된다(구체적인 패턴을 먼저 둔다).
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  - "kafka.server:type=BrokerTopicMetrics,*"
+  - "kafka.server:type=ReplicaManager,*"
+  - "kafka.server:type=KafkaRequestHandlerPool,*"
+  - "kafka.network:type=SocketServer,*"
+  - "kafka.network:type=RequestChannel,*"
+  - "kafka.network:type=RequestMetrics,*"
+  - "kafka.controller:type=KafkaController,*"
+  - "kafka.log:type=LogFlushStats,*"
+rules:
+  # 토픽별 / 브로커 전체 유입·유출
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=([^,>]+), topic=([^,>]+)><>Count'
+    name: kafka_server_brokertopicmetrics_$1
+    type: COUNTER
+    labels: { topic: "$2" }
+  - pattern: 'kafka.server<type=BrokerTopicMetrics, name=([^,>]+)><>Count'
+    name: kafka_server_brokertopicmetrics_$1
+    type: COUNTER
+
+  # 복제 상태: UnderReplicatedPartitions, LeaderCount, PartitionCount, IsrShrinks/Expands ...
+  - pattern: 'kafka.server<type=ReplicaManager, name=([^,>]+)PerSec><>Count'
+    name: kafka_server_replicamanager_$1
+    type: COUNTER
+  - pattern: 'kafka.server<type=ReplicaManager, name=([^,>]+)><>Value'
+    name: kafka_server_replicamanager_$1
+    type: GAUGE
+
+  # 요청 핸들러 유휴율: Count는 (유휴 ns / 스레드 수)의 누적. rate(...)/1e9 = 유휴 비율(0~1)
+  - pattern: 'kafka.server<type=KafkaRequestHandlerPool, name=RequestHandlerAvgIdlePercent><>Count'
+    name: kafka_server_requesthandler_idle_ns
+    type: COUNTER
+
+  # 네트워크 프로세서 유휴율 (0~1)
+  - pattern: 'kafka.network<type=SocketServer, name=NetworkProcessorAvgIdlePercent><>Value'
+    name: kafka_network_processor_avg_idle_ratio
+    type: GAUGE
+  - pattern: 'kafka.network<type=RequestChannel, name=(RequestQueueSize|ResponseQueueSize)><>Value'
+    name: kafka_network_requestchannel_$1
+    type: GAUGE
+
+  # 요청 유형별 처리 시간 (평균, p99) 과 요청 수
+  - pattern: 'kafka.network<type=RequestMetrics, name=RequestsPerSec, request=([^,>]+), version=([^,>]+)><>Count'
+    name: kafka_network_requests
+    type: COUNTER
+    labels: { request: "$1", version: "$2" }
+  - pattern: 'kafka.network<type=RequestMetrics, name=([^,>]+)Ms, request=([^,>]+)><>Mean'
+    name: kafka_network_requestmetrics_$1_ms_mean
+    type: GAUGE
+    labels: { request: "$2" }
+  - pattern: 'kafka.network<type=RequestMetrics, name=([^,>]+)Ms, request=([^,>]+)><>99thPercentile'
+    name: kafka_network_requestmetrics_$1_ms_p99
+    type: GAUGE
+    labels: { request: "$2" }
+
+  - pattern: 'kafka.controller<type=KafkaController, name=([^,>]+)><>Value'
+    name: kafka_controller_$1
+    type: GAUGE
+  - pattern: 'kafka.log<type=LogFlushStats, name=LogFlushRateAndTimeMs><>(Count|Mean|99thPercentile)'
+    name: kafka_log_flush_ms_$1
+    type: GAUGE

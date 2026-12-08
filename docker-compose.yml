@@ -1,0 +1,233 @@
+# 실습 기반 전체 구성. `docker compose up -d` 한 번으로 모두 뜬다.
+# 값의 이유는 docs/config.md 참고. 덮어쓰기는 docker-compose.override.yml(자동 병합) 또는
+# COMPOSE_FILE=docker-compose.yml:<다른 파일> 로 한다. 예시는 docker-compose.override.example.yml.
+name: partner-insight-lab
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"   # KRaft 클러스터 ID (22자 base64 UUID)
+  KAFKA_PROCESS_ROLES: "broker,controller"
+  KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093"
+  KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+  KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+  KAFKA_LISTENERS: "INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094"
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
+  KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+  KAFKA_HEAP_OPTS: "-Xms1g -Xmx1g"
+  KAFKA_OPTS: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9404:/etc/jmx/kafka-broker.yml"
+
+x-kafka: &kafka
+  build: ./infra/kafka
+  image: partner-insight-lab/kafka:4.4.0
+  restart: "no"
+
+x-app: &app
+  build: ./apps
+  image: partner-insight-lab/app:dev
+  volumes:
+    - ./config/clients:/config:ro
+    - ./infra/jmx:/etc/jmx:ro
+
+services:
+  kafka-1:
+    <<: *kafka
+    hostname: kafka-1
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-1:9092,EXTERNAL://localhost:19092"
+    ports: ["19092:9094"]
+    volumes:
+      - ./infra/jmx:/etc/jmx:ro
+      - kafka-1-data:/var/lib/kafka/data
+
+  kafka-2:
+    <<: *kafka
+    hostname: kafka-2
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-2:9092,EXTERNAL://localhost:29092"
+    ports: ["29092:9094"]
+    volumes:
+      - ./infra/jmx:/etc/jmx:ro
+      - kafka-2-data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka
+    hostname: kafka-3
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-3:9092,EXTERNAL://localhost:39092"
+    ports: ["39092:9094"]
+    volumes:
+      - ./infra/jmx:/etc/jmx:ro
+      - kafka-3-data:/var/lib/kafka/data
+
+  # 토픽 생성 (한 번 실행 후 종료)
+  kafka-init:
+    image: partner-insight-lab/kafka:4.4.0
+    depends_on: [kafka-1, kafka-2, kafka-3]
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        until /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 --list >/dev/null 2>&1; do
+          echo "waiting for kafka..."; sleep 3
+        done
+        /scripts/create-topics.sh
+    volumes:
+      - ./infra/kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    restart: "no"
+
+  postgres:
+    image: postgres:17.12
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ["15432:5432"]
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d insights"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  connect:
+    build: ./infra/connect
+    image: partner-insight-lab/connect:3.7.1
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    environment:
+      BOOTSTRAP_SERVERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
+      GROUP_ID: "connect-cluster"
+      CONFIG_STORAGE_TOPIC: "connect.configs"
+      OFFSET_STORAGE_TOPIC: "connect.offsets"
+      STATUS_STORAGE_TOPIC: "connect.status"
+      HEAP_OPTS: "-Xms512m -Xmx1g"
+      KAFKA_OPTS: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9404:/etc/jmx/kafka-client.yml"
+    ports: ["8083:8083"]
+    volumes:
+      - ./infra/jmx:/etc/jmx:ro
+
+  # Debezium 커넥터 등록 (한 번 실행 후 종료)
+  connect-init:
+    image: curlimages/curl:8.23.0
+    depends_on: [connect]
+    entrypoint: ["/bin/sh", "/connector/register.sh"]
+    volumes:
+      - ./infra/connect:/connector:ro
+    restart: "no"
+
+  generator:
+    <<: *app
+    command: ["generator"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      connect-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    environment:
+      JAVA_OPTS: "-Xms512m -Xmx768m"
+      KAFKA_BOOTSTRAP_SERVERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
+      SHOP_JDBC_URL: "jdbc:postgresql://postgres:5432/shop?user=postgres&password=postgres"
+      # 부하 프로필: make load PROFILE=peak 처럼 바꾼다 (docs/load-profiles.md)
+      PROFILE: ${PROFILE:-normal}
+      MULTIPLIER: ${MULTIPLIER:-1}
+      DURATION_SEC: ${DURATION_SEC:-0}
+      MESSAGE_SIZE_BYTES: ${MESSAGE_SIZE_BYTES:-0}
+      PEAK_FACTOR: ${PEAK_FACTOR:-}
+      PEAK_WARMUP_SEC: ${PEAK_WARMUP_SEC:-60}
+      PEAK_RAMP_SEC: ${PEAK_RAMP_SEC:-180}
+      PEAK_HOLD_SEC: ${PEAK_HOLD_SEC:-300}
+      HOT_BRANDS: ${HOT_BRANDS:-3}
+      HOT_SHARE: ${HOT_SHARE:-0.5}
+      HOT_RATE_FACTOR: ${HOT_RATE_FACTOR:-2}
+      STREAMS: ${STREAMS:-app,pos,ads,orders,inventory}
+
+  aggregator:
+    <<: *app
+    command: ["aggregator"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    environment:
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+      KAFKA_BOOTSTRAP_SERVERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
+      INSIGHTS_JDBC_URL: "jdbc:postgresql://postgres:5432/insights?user=postgres&password=postgres"
+      # O5용: 레코드당 인위 처리 지연(마이크로초). 0이면 없음
+      PROCESSING_DELAY_US: ${PROCESSING_DELAY_US:-0}
+
+  # make verify 로 실행 (평소에는 뜨지 않음)
+  verify:
+    <<: *app
+    command: ["verify"]
+    profiles: ["tools"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: "kafka-1:9092,kafka-2:9092,kafka-3:9092"
+      SHOP_JDBC_URL: "jdbc:postgresql://postgres:5432/shop?user=postgres&password=postgres"
+      INSIGHTS_JDBC_URL: "jdbc:postgresql://postgres:5432/insights?user=postgres&password=postgres"
+      VERIFY_GRACE_SEC: ${VERIFY_GRACE_SEC:-120}
+
+  # ---------- 모니터링 ----------
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=3d"
+      - "--storage.tsdb.retention.size=2GB"
+    ports: ["9090:9090"]
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    depends_on: [prometheus]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/var/lib/grafana/dashboards/lab-layers.json"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports: ["3000:3000"]
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+    command:
+      - "--kafka.server=kafka-1:9092"
+      - "--kafka.server=kafka-2:9092"
+      - "--kafka.server=kafka-3:9092"
+      - "--kafka.version=3.9.0"
+    restart: on-failure
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    privileged: true
+    devices: ["/dev/kmsg"]
+    command:
+      - "--docker_only=true"
+      - "--housekeeping_interval=5s"
+      - "--store_container_labels=false"
+      - "--whitelisted_container_labels=com.docker.compose.service"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+
+volumes:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
+  postgres-data:
+  prometheus-data:
