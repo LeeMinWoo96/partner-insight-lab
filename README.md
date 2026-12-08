@@ -4,6 +4,63 @@
 > **부하를 걸고, 설정을 바꿔 측정하고, 모르는 상태로 주입된 장애를 진단한 기록**이다.
 > 기능 구현보다 `experiments/`와 `incidents/`가 이 저장소의 본체다.
 
+## 한눈에 보기
+
+```mermaid
+flowchart LR
+  GEN["부하 생성기<br/>(가짜 데이터, Java)"]
+
+  subgraph SRC["원천"]
+    SHOP[("Postgres shop<br/>orders · inventory")]
+  end
+
+  DBZ["Debezium<br/>(Kafka Connect)"]
+
+  subgraph K["Kafka 3대 · KRaft · 토픽 6파티션 · 복제 3"]
+    APP["app.events"]
+    ADS["ads.events"]
+    POS["pos.sales"]
+    ORD["orders.cdc"]
+    INV["inventory.cdc"]
+  end
+
+  AGG["집계 컨슈머<br/>sales-aggregator"]
+  INS[("Postgres insights<br/>brand_sales_minute")]
+  FL["Flink 세션·전환 집계<br/>(D10 예정)"]
+
+  GEN -- "① DB에 쓰기<br/>주문·취소·환불, 재고" --> SHOP
+  SHOP -- "WAL 변경분 (CDC)" --> DBZ
+  DBZ --> ORD
+  DBZ --> INV
+  GEN -- "② Kafka로 직접<br/>앱·POS·광고" --> APP
+  GEN --> ADS
+  GEN --> POS
+  POS --> AGG
+  ORD --> AGG
+  AGG -- "브랜드·상품·분 합산" --> INS
+  APP -.-> FL
+  ADS -.-> FL
+
+  classDef used fill:#E1F5EE,stroke:#0F6E56,color:#085041
+  classDef idle fill:#F1EFE8,stroke:#888780,color:#444441
+  classDef db fill:#EEEDFE,stroke:#534AB7,color:#3C3489
+  classDef plan fill:#fff,stroke:#888780,stroke-dasharray:4 3,color:#5F5E5A
+  class POS,ORD,AGG used
+  class APP,ADS,INV idle
+  class SHOP,INS db
+  class FL plan
+```
+
+- **데이터는 모두 부하 생성기가 만든다.** 두 경로로 Kafka 에 들어온다: ① 주문·재고는 DB 에 쓰고 Debezium 이 변경분을 옮긴다(CDC), ② 앱·POS·광고는 Kafka 로 바로 보낸다.
+- **집계 컨슈머**는 초록색 두 토픽(`pos.sales`, `orders.cdc`)을 읽어 브랜드별 실시간 판매 현황(데이터 상품 1)을 `insights` DB 에 쌓는다. 회색 토픽은 아직 부하로만 쓰인다.
+- **전부 로컬 Docker 컨테이너다.** `make up` 한 번에 뜨고, http://localhost:3000 (Grafana) 에서 계층별 지표를 본다. 실행 방법은 [아래](#실행-방법), 바꾼 설정은 [docs/config.md](docs/config.md).
+
+| 단계 | 상태 |
+|---|---|
+| 기반 구축 (D1–2) | 완료 · 기준선 [experiments/baseline.md](experiments/baseline.md) |
+| 공개 실험 O1–O8 (D3–5) | 다음 |
+| 블라인드 장애 B1–B10 | 예정 |
+
 ## 왜 만들었나
 
 <!-- 직접 쓰기: 개념은 알지만 부하·튜닝·환경별 설정 경험이 부족했던 점, 그래서 무엇을 목표로 했는지 3~4줄 -->
@@ -32,20 +89,22 @@
 | 3 | 광고 전환 성과 | 광고 클릭 후 일정 시간 내 구매 연결 | 2·3 중 택1 |
 | 4 | 카테고리 벤치마크 | 카테고리 내 순위, 경쟁 브랜드는 묶은 값만 | 여유 시 |
 
-## 아키텍처
+## 구성 요소
 
-```mermaid
-flowchart LR
-  PG[(주문·재고 Postgres)] -->|Debezium| K
-  GEN[부하 생성기<br/>앱·POS·광고] --> K
-  subgraph K[Kafka 3 brokers, KRaft]
-  end
-  K --> C[컨슈머 집계] --> SINK[(인사이트 DB)]
-  K --> F[Flink 세션·전환 집계] --> SINK
-  K -. JMX .-> P[Prometheus] --> G[Grafana]
-  C -. metrics .-> P
-  F -. metrics .-> P
-```
+모두 `docker-compose.yml` 의 컨테이너다.
+
+| 컨테이너 | 역할 | 주소 (호스트) |
+|---|---|---|
+| `kafka-1` · `kafka-2` · `kafka-3` | Kafka 4.4 브로커 겸 컨트롤러 (KRaft combined) | `localhost:19092` · `29092` · `39092` |
+| `postgres` | Postgres 17. `shop`(원천, `wal_level=logical`) 과 `insights`(결과) DB | `localhost:15432` |
+| `connect` | Kafka Connect + Debezium 3.7 Postgres 커넥터 `shop-cdc` | http://localhost:8083 |
+| `generator` | 부하 생성기 (Java 21, 순수 `kafka-clients`) | 지표 :9404 / :9405 |
+| `aggregator` | 집계 컨슈머 (Java 21). `make consumers N=3` 으로 늘린다 | 지표 :9404 / :9405 |
+| `prometheus` · `grafana` | 지표 수집(5초) · 대시보드 | http://localhost:9090 · http://localhost:3000 |
+| `kafka-exporter` · `cadvisor` | 컨슈머 lag · 컨테이너 CPU/메모리/디스크 | - |
+| `kafka-init` · `connect-init` | 토픽 생성 · 커넥터 등록 (한 번 실행 후 종료) | - |
+
+지표 흐름: 브로커·Connect·Java 앱은 JMX exporter 가 Kafka 공식 지표 이름 그대로 내보내고, Prometheus 가 모아 Grafana "계층별" 대시보드(생성기 → 프로듀서 → 브로커 → 컨슈머 → 싱크 → 종단 지연 → 컨테이너)로 보여준다.
 
 ## 실행 방법
 
