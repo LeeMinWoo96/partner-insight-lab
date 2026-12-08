@@ -57,7 +57,7 @@ def ts(title, targets, unit="short", w=8, h=8, desc=None, min0=True, stack=False
                        "stacking": {"mode": "normal" if stack else "none"}},
             **({"min": 0} if min0 else {}),
         }, "overrides": []},
-        "options": {"legend": {"displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "max"]},
+        "options": {"legend": {"displayMode": "table", "placement": "right" if w >= 12 else "bottom", "calcs": ["lastNotNull", "max"]},
                     "tooltip": {"mode": "multi", "sort": "desc"}},
         "targets": [{"datasource": DS, "expr": e, "legendFormat": l, "refId": chr(65 + i)}
                     for i, (e, l) in enumerate(targets)],

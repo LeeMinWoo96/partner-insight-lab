@@ -77,7 +77,7 @@ make load-stop
 |---|---|---|
 | `MULTIPLIER` | 1 | 모든 유량에 곱하는 배수 |
 | `DURATION_SEC` | 0 | 이 시간 뒤 목표 유량 0 (0 = 끝없이) |
-| `MESSAGE_SIZE_BYTES` | 0 | 앱·POS·광고 메시지를 이 크기로 채운다(O8, 1024~102400). 0 = 원래 크기(약 200B) |
+| `MESSAGE_SIZE_BYTES` | 0 | 앱·POS·광고 메시지를 이 크기로 채운다(O8, 1024~102400). 0 = 원래 크기(약 200B). **디스크 주의:** 10KB × 평소 유량이면 약 75MB/s 라 `MULTIPLIER`·`STREAMS` 로 줄여서 쓴다 |
 | `PEAK_FACTOR` | (없음) | 주면 피크 = 평소 × 이 값. 없으면 README 표의 피크 가정값 |
 | `PEAK_WARMUP_SEC` / `PEAK_RAMP_SEC` / `PEAK_HOLD_SEC` | 60 / 180 / 300 | 피크 모양 |
 | `HOT_BRANDS` / `HOT_BRAND_IDS` / `HOT_SHARE` / `HOT_RATE_FACTOR` | 3 / (101,102,103) / 0.5 / 2 | 핫 브랜드 수·ID, 핫 브랜드로 가는 비율, 유량 배수 |

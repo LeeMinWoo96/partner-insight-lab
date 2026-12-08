@@ -17,12 +17,12 @@
 
 ## 기반 완료 기준
 
-- [ ] `docker compose up` 한 번으로 Kafka 3대(KRaft), Postgres, Debezium, 부하 생성기, 컨슈머, Prometheus, Grafana가 모두 뜬다
-- [ ] 부하 프로필을 명령 한 줄로 바꿀 수 있다: 평소 / 행사 피크 / 핫 브랜드
-- [ ] Grafana에 계층별 패널: 프로듀서(`batch-size-avg`, `record-queue-time-avg`, `request-latency-avg`, `compression-rate-avg`), 브로커(요청 핸들러·네트워크 유휴율, UnderReplicatedPartitions, 브로커별 BytesIn/Out, 리더 수), 컨슈머(파티션별 lag, 리밸런싱 횟수), 싱크(쓰기 지연), 컨테이너 CPU·메모리
-- [ ] 정합성 검사: 원천 DB 합계와 집계 결과 합계를 비교하는 스크립트
-- [ ] 기준선 측정값 기록: 평소·피크 부하에서 처리량, 종단 지연 p50/p99
-- [ ] 토픽 보존 기간을 짧게 (디스크 여유가 작으므로, 예: `retention.ms` 1시간)
+- [x] `docker compose up` 한 번으로 Kafka 3대(KRaft), Postgres, Debezium, 부하 생성기, 컨슈머, Prometheus, Grafana가 모두 뜬다
+- [x] 부하 프로필을 명령 한 줄로 바꿀 수 있다: 평소 / 행사 피크 / 핫 브랜드
+- [x] Grafana에 계층별 패널: 프로듀서(`batch-size-avg`, `record-queue-time-avg`, `request-latency-avg`, `compression-rate-avg`), 브로커(요청 핸들러·네트워크 유휴율, UnderReplicatedPartitions, 브로커별 BytesIn/Out, 리더 수), 컨슈머(파티션별 lag, 리밸런싱 횟수), 싱크(쓰기 지연), 컨테이너 CPU·메모리
+- [x] 정합성 검사: 원천 DB 합계와 집계 결과 합계를 비교하는 스크립트
+- [x] 기준선 측정값 기록: 평소·피크 부하에서 처리량, 종단 지연 p50/p99
+- [x] 토픽 보존 기간을 짧게 (디스크 여유가 작으므로, 예: `retention.ms` 1시간)
 
 기반은 AI가 만들어도 된다. 대신 **설정 파일의 값 하나하나가 왜 그 값인지 말할 수 있을 때** 완료로 본다.
 
