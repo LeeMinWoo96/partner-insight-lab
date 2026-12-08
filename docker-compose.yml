@@ -12,8 +12,13 @@ x-kafka-env: &kafka-env
   KAFKA_LISTENERS: "INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094"
   KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
   KAFKA_LOG_DIRS: "/var/lib/kafka/data"
-  KAFKA_HEAP_OPTS: "-Xms1g -Xmx1g"
-  KAFKA_OPTS: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9404:/etc/jmx/kafka-broker.yml"
+  # 디스크 여유가 작아 용량 상한(retention.bytes)을 빨리 적용하려고 기본 300000(5분) → 30초
+  KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "30000"
+  # 힙: 지정하지 않으면 kafka-server-start.sh 기본값 -Xmx1G -Xms1G (브리프의 1GB 와 같음).
+  #     KAFKA_HEAP_OPTS 를 여기 두면 컨테이너 안에서 돌리는 CLI 도 1GB 를 잡으므로 두지 않는다.
+  # JMX exporter 는 브로커 프로세스에만 붙인다 (KAFKA_OPTS 에 넣으면 kafka-topics.sh 같은 CLI 도
+  #     같은 포트로 에이전트를 띄우려다 실패한다). EXTRA_ARGS 의 앞 두 개는 스크립트 기본값.
+  EXTRA_ARGS: "-name kafkaServer -loggc -javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9404:/etc/jmx/kafka-broker.yml"
 
 x-kafka: &kafka
   build: ./infra/kafka

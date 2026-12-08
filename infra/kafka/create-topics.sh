@@ -7,15 +7,17 @@ KT=/opt/kafka/bin/kafka-topics.sh
 
 RF=${TOPIC_REPLICATION_FACTOR:-3}
 RETENTION_MS=${TOPIC_RETENTION_MS:-3600000}      # 1시간
-SEGMENT_BYTES=${TOPIC_SEGMENT_BYTES:-16777216}  # 16MiB
+SEGMENT_BYTES=${TOPIC_SEGMENT_BYTES:-8388608}   # 8MiB
 MB=1048576
 
+# 파티션당 용량 상한. 집계기가 읽는 토픽(orders.cdc, pos.sales)만 크게 둔다.
+# 브로커당 최대 ≈ 6×(32×3 + 64 + 128)MB ≈ 1.7GB, 3대 ≈ 5.2GB (docs/config.md "디스크 예산")
 topics=(
-  "app.events     6 $((128*MB))"
-  "pos.sales      6 $((256*MB))"
-  "ads.events     6 $((128*MB))"
-  "orders.cdc     6 $((256*MB))"
-  "inventory.cdc  6 $((128*MB))"
+  "app.events     6 $((32*MB))"
+  "pos.sales      6 $((64*MB))"
+  "ads.events     6 $((32*MB))"
+  "orders.cdc     6 $((128*MB))"
+  "inventory.cdc  6 $((32*MB))"
 )
 
 for line in "${topics[@]}"; do

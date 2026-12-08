@@ -49,7 +49,72 @@ flowchart LR
 
 ## 실행 방법
 
-<!-- 기반 구축 후 채우기: docker compose up, 부하 프로필 실행, Grafana 주소 -->
+필요한 것: Docker Desktop (메모리 약 10GB, CPU 6개 할당 권장), `make`, `python3`(측정 요약용). JDK 는 필요 없다(이미지 안에서 빌드).
+
+```bash
+make up          # = docker compose up -d --build. 부하 생성기는 normal 프로필로 바로 시작
+```
+
+| 주소 | 내용 |
+|---|---|
+| http://localhost:3000 | Grafana. 홈이 계층별 대시보드(요약 → 생성기 → 프로듀서 → 브로커 → 컨슈머 → 싱크 → 종단 지연 → 컨테이너) |
+| http://localhost:9090 | Prometheus |
+| http://localhost:8083/connectors/shop-cdc/status | Debezium 커넥터 상태 |
+| `localhost:19092,29092,39092` | Kafka (호스트에서 접속) |
+| `localhost:15432` | Postgres (`postgres`/`postgres`, DB `shop`, `insights`) |
+
+### 부하 프로필
+
+```bash
+make load PROFILE=normal                    # 평소 유량 (README 도메인 표)
+make load PROFILE=peak                      # 1분 평소 → 3분 동안 피크까지 증가 → 5분 유지 → 3분 감소 → 평소
+make load PROFILE=hot-brand                 # 유량 2배, 늘어난 만큼 브랜드 101~103 에 집중
+make load PROFILE=peak MULTIPLIER=0.5 PEAK_HOLD_SEC=600 MESSAGE_SIZE_BYTES=10240
+make load-stop
+```
+
+| 인자 | 기본 | 의미 |
+|---|---|---|
+| `MULTIPLIER` | 1 | 모든 유량에 곱하는 배수 |
+| `DURATION_SEC` | 0 | 이 시간 뒤 목표 유량 0 (0 = 끝없이) |
+| `MESSAGE_SIZE_BYTES` | 0 | 앱·POS·광고 메시지를 이 크기로 채운다(O8, 1024~102400). 0 = 원래 크기(약 200B) |
+| `PEAK_FACTOR` | (없음) | 주면 피크 = 평소 × 이 값. 없으면 README 표의 피크 가정값 |
+| `PEAK_WARMUP_SEC` / `PEAK_RAMP_SEC` / `PEAK_HOLD_SEC` | 60 / 180 / 300 | 피크 모양 |
+| `HOT_BRANDS` / `HOT_BRAND_IDS` / `HOT_SHARE` / `HOT_RATE_FACTOR` | 3 / (101,102,103) / 0.5 / 2 | 핫 브랜드 수·ID, 핫 브랜드로 가는 비율, 유량 배수 |
+| `STREAMS` | app,pos,ads,orders,inventory | 켤 스트림 |
+
+### 실험 지원
+
+```bash
+make delay US=500                 # 컨슈머 레코드당 처리 지연 500µs (O5). US=0 으로 해제
+make consumers N=3                # 컨슈머 3대 (O4). 파티션은 토픽당 6개
+make broker-stop N=2              # 브로커 2 정상 종료 (O2, O7). broker-kill 은 SIGKILL
+make broker-start N=2
+make broker-restart N=2 WAIT=60   # 정지 → 60초 → 시작
+make verify                       # 정합성 검사 (아래)
+make topics / make lag            # 토픽 리더 분포 / 컨슈머 그룹 lag
+python3 scripts/snapshot.py --window 5m   # 측정 구간 요약표 (처리량, 종단 지연, CPU)
+```
+
+- 클라이언트 설정 변경: `config/clients/README.md` (파일 또는 `PRODUCER_*`/`CONSUMER_*` 환경 변수, 코드 수정 없음)
+- 컨테이너 CPU·메모리 제한: `COMPOSE_FILE=docker-compose.yml:docker-compose.limits.yml make up`
+- 기본값에서 바꾼 모든 설정과 이유: [docs/config.md](docs/config.md)
+
+### 정합성 검사
+
+`make verify` 는 기준 시각(지금 - 2분, 분 단위 내림) 이전 구간에서 브랜드별로 비교한다.
+
+- online: 주문 DB 의 결제 품목 합계 - 취소·환불 품목 합계 vs 결과 DB `channel='online'`
+- pos: 생성기의 POS 발행 기록(`shop.pos_publish_log`, Kafka ack 기준) vs 결과 DB `channel='pos'`
+
+차이가 있으면 상위 10개 브랜드와 컨슈머 lag 을 함께 출력하고 종료 코드 1 을 낸다. 부하를 멈추고 lag 이 빠진 뒤 돌리면 가장 엄격하다.
+
+### 정리
+
+```bash
+make down        # 멈춤 (데이터 유지)
+make clean       # 멈춤 + 토픽·DB·지표 삭제
+```
 
 ## 실험 결과
 
