@@ -115,4 +115,4 @@
 
 ## 7. 컨테이너 자원
 
-기본 구성에는 컨테이너별 제한이 없다(브로커 힙 1GB 와 JVM 힙만 고정). 제한을 걸 때는 `docker-compose.limits.yml` 을 병합한다(메모리 합계 약 9.9GB).
+기본 구성에는 컨테이너별 제한이 없다(브로커 힙 1GB 와 JVM 힙만 고정). 제한을 걸 때는 `docker-compose.limits.yml` 을 병합한다(메모리 합계 약 7.6GB, Docker 할당 8GB 기준).

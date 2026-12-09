@@ -1,27 +1,28 @@
 # 컨테이너별 CPU·메모리 제한 (기본 구성에는 제한이 없다).
 # 쓰는 법: .env 에 COMPOSE_FILE=docker-compose.yml:docker-compose.limits.yml 을 넣거나
 #          COMPOSE_FILE=docker-compose.yml:docker-compose.limits.yml make up
-# 메모리 합계 ≈ 9.9GB (Docker Desktop 10GB 할당 기준). CPU 는 경합을 보려는 실험에서만 켠다.
+# 메모리 합계 ≈ 7.6GB (Docker Desktop 8GB 할당 기준). 값은 기준선 피크에서 잰 최대 사용량에 여유를 둔 것.
+# CPU 제한(cpus)은 경합을 보려는 실험에서만 켠다.
 # 주의: 메모리 제한에는 페이지 캐시도 포함된다(브로커는 제한에 닿으면 캐시가 먼저 회수된다).
 services:
   kafka-1: &broker
-    mem_limit: 1536m
+    mem_limit: 1280m      # 힙 1GB + 오프힙. 피크 최대 약 1.2GB
     # cpus: 1.5
   kafka-2: *broker
   kafka-3: *broker
   connect:
-    mem_limit: 1280m
+    mem_limit: 1152m      # 힙 최대 1GB. 피크 최대 약 1.3GB(제한 시 캐시 회수)
   postgres:
-    mem_limit: 1g
+    mem_limit: 448m
   generator:
-    mem_limit: 1g
+    mem_limit: 896m       # 힙 최대 768MB
   aggregator:
-    mem_limit: 768m
+    mem_limit: 512m       # 힙 최대 512MB 지만 실사용 약 300MB
   prometheus:
-    mem_limit: 768m
+    mem_limit: 320m
   grafana:
-    mem_limit: 256m
+    mem_limit: 384m
   cadvisor:
-    mem_limit: 256m
+    mem_limit: 128m
   kafka-exporter:
     mem_limit: 64m

@@ -54,12 +54,33 @@ flowchart LR
 - **데이터는 모두 부하 생성기가 만든다.** 두 경로로 Kafka 에 들어온다: ① 주문·재고는 DB 에 쓰고 Debezium 이 변경분을 옮긴다(CDC), ② 앱·POS·광고는 Kafka 로 바로 보낸다.
 - **집계 컨슈머**는 초록색 두 토픽(`pos.sales`, `orders.cdc`)을 읽어 브랜드별 실시간 판매 현황(데이터 상품 1)을 `insights` DB 에 쌓는다. 회색 토픽은 아직 부하로만 쓰인다.
 - **전부 로컬 Docker 컨테이너다.** `make up` 한 번에 뜨고, http://localhost:3000 (Grafana) 에서 계층별 지표를 본다. 실행 방법은 [아래](#실행-방법), 바꾼 설정은 [docs/config.md](docs/config.md).
+- **데이터 한 건이 실제로 어떻게 흐르는지**는 [docs/walkthrough.md](docs/walkthrough.md) 에서 명령어로 직접 따라가 본다.
 
 | 단계 | 상태 |
 |---|---|
 | 기반 구축 (D1–2) | 완료 · 기준선 [experiments/baseline.md](experiments/baseline.md) |
 | 공개 실험 O1–O8 (D3–5) | 다음 |
 | 블라인드 장애 B1–B10 | 예정 |
+
+### 대시보드 (기준선: 평소 → 행사 피크 → 평소)
+
+Grafana "계층별" 대시보드에서 `make load PROFILE=peak` 를 한 번 돌린 24분 구간이다. 평소 초당 7,550건으로 시작해, 3분에 걸쳐 46,000건까지 올리고 5분 유지한 뒤 다시 내린다.
+
+**부하 생성기:** 목표 유량(계단 모양)을 실제 발행이 그대로 따라가는지 먼저 본다. 07:29 의 튀는 지점은 Docker VM 전체가 몇 초 멈춘 순간이다(생성기 GC 7초, 맥 스왑 영향으로 추정). [experiments/baseline.md](experiments/baseline.md) 참고.
+
+![부하 생성기](docs/images/grafana-overview.png)
+
+**브로커:** 브로커 3대에 유입이 고르게 나뉘고, 요청 핸들러·네트워크 유휴율은 피크에서도 95% 이상이다. 브로커는 아직 한가하다.
+
+![브로커](docs/images/grafana-broker.png)
+
+**컨슈머:** 피크에서 파티션별 lag 이 쌓이기 시작하고, 07:29 멈춤 뒤에 몰린 메시지로 크게 튀었다가 피크가 끝나며 빠진다.
+
+![컨슈머](docs/images/grafana-consumer.png)
+
+**종단 지연:** 판매 발생 시각부터 결과 DB 반영까지. online(주문 DB → Debezium) 이 pos(Kafka 직행) 보다 늘 느리다. 피크에서 Debezium 처리량이 초당 약 3,000건까지 올라간다.
+
+![종단 지연](docs/images/grafana-e2e.png)
 
 ## 왜 만들었나
 
