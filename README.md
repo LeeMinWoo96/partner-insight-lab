@@ -59,7 +59,7 @@ flowchart LR
 | 단계 | 상태 |
 |---|---|
 | 기반 구축 (D1–2) | 완료 · 기준선 [experiments/baseline.md](experiments/baseline.md) |
-| 공개 실험 O1–O8 (D3–5) | 다음 |
+| 공개 실험 O1–O9 (D3–5) | 다음 |
 | 블라인드 장애 B1–B10 | 예정 |
 
 ### 대시보드 (기준선: 평소 → 행사 피크 → 평소)
@@ -208,6 +208,7 @@ make clean       # 멈춤 + 토픽·DB·지표 삭제
 | O6 | 정확성 비용 | 멱등 프로듀서, 트랜잭션 on/off | | |
 | O7 | 복제 | 복제 계수 1 vs 3 + 브로커 장애 | | |
 | O8 | 메시지 크기 | 1KB vs 100KB | | |
+| O9 | CPU 할당 | Docker CPU 4 vs 6, CDC 지연이 비례하지 않는 이유 | | [가설](experiments/O9-cpu-contention.md) |
 
 ## 장애 대응 기록
 
