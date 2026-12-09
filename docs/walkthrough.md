@@ -1,13 +1,13 @@
 # 데이터 한 건 따라가기
 
-스택을 띄워 놓고 **POS 판매 한 건**과 **온라인 주문 한 건**이 어디서 생겨서 어디를 거쳐 어디에 쌓이는지 명령어로 직접 확인한다. 30분 정도 걸린다.
-아래 출력은 2026-12-09 에 실제로 실행한 결과다(값은 실행할 때마다 다르다).
+**POS 판매 한 건**과 **온라인 주문 한 건**의 경로를 명령어로 직접 따라간다(약 30분).
+출력은 2026-12-09 실제 실행 결과다.
 
 ```bash
-make up      # 이미 떠 있으면 생략. 1~2분 뒤 부하가 흐르기 시작한다
+make up      # 1~2분 뒤 부하 시작
 ```
 
-명령어는 모두 맥 터미널에서 저장소 폴더 기준으로 실행한다. Kafka CLI 는 브로커 컨테이너 안에 있으므로 `docker compose exec kafka-1 ...` 으로 부른다.
+명령은 저장소 루트에서 실행. Kafka CLI 는 브로커 컨테이너 안에 있어 `docker compose exec kafka-1 ...` 으로 호출한다.
 
 ---
 
@@ -19,11 +19,9 @@ make up      # 이미 떠 있으면 생략. 1~2분 뒤 부하가 흐르기 시�
       └──② DB에 INSERT──▶ shop.orders ──WAL──▶ [Debezium] ─▶ orders.cdc ┘
 ```
 
-- 부하 생성기(`generator` 컨테이너)는 Java 프로그램이다. 두 가지 방법으로 데이터를 넣는다.
-  - ① `KafkaProducer.send()` 로 Kafka 토픽에 직접 넣는다.
-  - ② JDBC 로 Postgres 에 SQL 을 쓴다.
-- ② 경로에서 생성기는 Kafka 를 모른다. DB 에 쓰기만 하면 Debezium 이 변경분을 Kafka 로 옮긴다. 이것이 CDC(Change Data Capture)다.
-- 집계 컨슈머(`aggregator` 컨테이너)는 두 토픽을 읽어 브랜드·상품·분 단위로 합산한다.
+- 생성기(`generator`): Java 앱. ① `KafkaProducer.send()` 로 토픽에 produce, ② JDBC 로 Postgres 에 write.
+- ② 경로에서 생성기는 Kafka 를 모른다. DB 변경분은 Debezium 이 CDC 로 Kafka 에 옮긴다.
+- 집계 컨슈머(`aggregator`): 두 토픽을 consume 해 (브랜드, 상품, 분) 단위로 합산.
 
 ---
 
@@ -33,12 +31,12 @@ make up      # 이미 떠 있으면 생략. 1~2분 뒤 부하가 흐르기 시�
 
 [`KafkaEmitter.java`](../apps/src/main/java/lab/insight/generator/KafkaEmitter.java) 의 `case POS` 가 판매 한 건을 만든다.
 
-1. 매장·브랜드·상품·수량을 뽑는다. 브랜드는 인기 순 롱테일 분포다.
-2. `Events.PosSale` 객체를 JSON 으로 바꾼다.
-3. `producer.send(new ProducerRecord<>("pos.sales", 매장ID, JSON), 콜백)` 으로 보낸다.
+1. 매장·브랜드·상품·수량 생성 (브랜드는 Zipf 분포)
+2. `Events.PosSale` → JSON 직렬화
+3. `producer.send(new ProducerRecord<>("pos.sales", storeId, json), callback)`
 
-- **키:** 매장 ID. 같은 키는 항상 같은 파티션으로 간다. 그래서 같은 매장의 판매는 순서가 지켜진다.
-- **콜백:** Kafka 가 "저장했다"(ack)고 답하면 호출된다. 그때 판매 금액을 발행 기록(`PosLedger`)에 더한다.
+- **key = 매장 ID, value = 판매 JSON.** 파티션은 `hash(key) % 6` 이라 같은 매장은 항상 같은 파티션으로 가고, 매장 단위 순서가 보장된다. 파티션 하나에 매장 약 170곳이 섞인다.
+- **콜백:** 브로커 ack 수신 시 호출. ack 받은 건만 발행 기록(`PosLedger`)에 더한다.
 
 ### 1-2. Kafka 에서 메시지 보기
 
@@ -54,15 +52,15 @@ CreateTime:1796801970140  Partition:2  Offset:281057  910  {"event_id":"50470441
 CreateTime:1796801970135  Partition:5  Offset:283022  827  {"event_id":"1997e921-...","event_time":1796801970135,"store_id":827,"brand_id":65,"product_id":16065,"qty":3,"unit_price":38000,"amount":114000}
 ```
 
-| 칸 | 뜻 |
+| 필드 | 설명 |
 |---|---|
-| `CreateTime` | 프로듀서가 메시지를 만든 시각(epoch ms) |
-| `Partition:2` | 6개 파티션 중 2번에 저장됨. 키(`910`)의 해시로 정해진다 |
-| `Offset:281057` | 그 파티션 안에서의 순번. 파티션마다 0부터 1씩 증가하고, 컨슈머는 "어디까지 읽었나"를 이 번호로 기억한다 |
-| `910` | 키 = 매장 ID |
-| JSON | 값. `event_id`(고유 ID), `event_time`(판매 시각) 이 모든 이벤트에 들어 있다 |
+| `CreateTime` | 레코드 timestamp (producer 생성 시각, epoch ms) |
+| `Partition:2` | `hash(key="910") % 6` |
+| `Offset:281057` | 파티션 내 순번. 컨슈머 커밋 위치도 이 값 |
+| `910` | key (매장 ID) |
+| JSON | value. 모든 이벤트에 `event_id`, `event_time` 포함 |
 
-`--max-messages` 없이 실행하면 새 메시지가 계속 흘러가는 것이 보인다(Ctrl+C 로 종료). 다른 토픽도 같은 방법으로 볼 수 있다.
+`--max-messages` 를 빼면 tail 처럼 계속 출력된다. 다른 토픽 예:
 
 ```
 app.events: {"event_id":"76c60daf-...","event_time":1796801975523,"session_id":"s-21891","user_id":3548334,"type":"view","brand_id":117,"product_id":117}
@@ -83,10 +81,10 @@ Topic: pos.sales  PartitionCount: 6  ReplicationFactor: 3  Configs: min.insync.r
   ...
 ```
 
-- **Leader:** 그 파티션의 읽기·쓰기를 맡은 브로커. 6개 파티션의 리더가 브로커 1·2·3 에 2개씩 나뉘어 있다.
-- **Replicas:** 복사본을 가진 브로커. 복제 3이라 모든 브로커가 모든 파티션을 갖는다.
-- **Isr (In-Sync Replicas):** 리더를 제때 따라오고 있는 복사본. 브로커 하나를 멈추면(`make broker-stop N=2`) 여기서 2가 빠진다. 그러면 Grafana 의 UnderReplicatedPartitions 가 올라간다.
-- **Configs:** 우리가 바꾼 토픽 설정이다. 이유는 [config.md](config.md) 2절에 있다.
+- **Leader:** 해당 파티션 read/write 담당 브로커. 브로커당 2개씩 분산.
+- **Replicas:** RF 3 이라 모든 브로커가 모든 파티션 replica 보유.
+- **Isr:** 리더를 따라잡고 있는 replica. `make broker-stop N=2` 하면 2가 빠지고 URP 가 오른다.
+- **Configs:** 기본값에서 바꾼 토픽 설정. 이유는 [config.md](config.md) 2절.
 
 ### 1-4. 발행 기록 (정합성 검사의 원천)
 
@@ -95,7 +93,7 @@ docker compose exec postgres psql -U postgres -d shop -c \
   "SELECT * FROM pos_publish_log WHERE brand_id = 5 ORDER BY minute DESC LIMIT 3;"
 ```
 
-생성기는 ack 받은 POS 판매를 브랜드·분 단위로 모았다가 5초마다 이 테이블에 더한다. `make verify` 는 이 합계와 결과 DB 의 `channel='pos'` 합계를 비교한다.
+ack 받은 POS 판매를 메모리에서 (브랜드, 분) 단위로 집계해 5초마다 upsert. `make verify` 가 이 합계를 결과 DB `channel='pos'` 합계와 비교한다.
 
 ---
 
@@ -103,15 +101,15 @@ docker compose exec postgres psql -U postgres -d shop -c \
 
 ### 2-1. 어디서 만들어지나
 
-[`OrdersEmitter.java`](../apps/src/main/java/lab/insight/generator/OrdersEmitter.java) 가 50ms 마다 주문 여러 건을 한 트랜잭션으로 `INSERT` 한다.
+[`OrdersEmitter.java`](../apps/src/main/java/lab/insight/generator/OrdersEmitter.java): 50ms 틱마다 batch INSERT (틱당 1 트랜잭션).
 
 ```sql
 INSERT INTO orders (order_id, user_id, status, items, total_amount, created_at, event_id, event_time)
 VALUES (?, ?, 'PAID', ?::jsonb, ?, ?, ?, ?)
 ```
 
-- **품목:** 주문 하나에 1~4개 품목이 `items`(jsonb) 컬럼에 들어간다.
-- **취소·환불:** 3% 는 5~60초 뒤 `CANCELLED` 로, 2% 는 30~180초 뒤 `REFUNDED` 로 `UPDATE` 된다.
+- `items` (jsonb): 주문당 1~4개 품목
+- 3% 는 5~60초 뒤 `CANCELLED`, 2% 는 30~180초 뒤 `REFUNDED` 로 UPDATE
 
 ### 2-2. Kafka 에 나온 CDC 메시지
 
@@ -121,19 +119,19 @@ docker compose exec kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \
   --formatter-property print.key=true --formatter-property print.timestamp=true
 ```
 
-한 줄이 4KB 가 넘는다. 구조만 추리면 이렇다.
+메시지 하나가 4KB 이상이다. 구조만 추리면:
 
 ```jsonc
-// 키
+// key
 {"schema": {...}, "payload": {"order_id": "a66ca9a0-527f-4fb4-aac6-2f726f719341"}}
 
-// 값
+// value
 {
   "schema": { ... 필드 타입 설명 약 3KB ... },
   "payload": {
-    "op": "c",                    // c=생성(INSERT), u=수정(UPDATE), d=삭제, r=초기 스냅숏
-    "before": null,               // 바뀌기 전 행. INSERT 라 없음
-    "after": {                    // 바뀐 뒤 행 = 방금 INSERT 한 그대로
+    "op": "c",                    // c=INSERT, u=UPDATE, d=DELETE, r=snapshot
+    "before": null,               // 변경 전 row
+    "after": {                    // 변경 후 row
       "order_id": "a66ca9a0-527f-4fb4-aac6-2f726f719341",
       "user_id": 4087209,
       "status": "PAID",
@@ -143,25 +141,25 @@ docker compose exec kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \
       "event_time": "2026-12-09T07:39:12.750000Z", ...
     },
     "source": {"connector": "postgresql", "db": "shop", "table": "orders", "lsn": 1734436856, "txId": 504144, "ts_ms": 1796801952762},
-    "ts_ms": 1796801952944        // Debezium 이 이 변경을 처리한 시각
+    "ts_ms": 1796801952944        // Debezium 처리 시각
   }
 }
 ```
 
-- **크기:** 값 4,116 바이트 중 실제 데이터(`payload`)는 904 바이트다. 나머지는 `schema`, 즉 필드 타입 설명이 메시지마다 반복된 것이다. JsonConverter 기본값(`schemas.enable=true`)을 유지한 결과다([config.md](config.md) 3절).
-- **`items`:** DB 에서는 jsonb 지만 CDC 메시지에서는 문자열로 온다. 그래서 컨슈머가 한 번 더 JSON 으로 파싱한다.
-- **`before`:** UPDATE 때도 `before` 는 비어 있다. Postgres 기본 설정(`REPLICA IDENTITY DEFAULT`)에서는 바뀌기 전 값을 보내지 않기 때문이다.
+- **크기:** value 4,116B 중 `payload` 는 904B. 나머지는 매 메시지에 붙는 `schema` 다(JsonConverter 기본 `schemas.enable=true`, [config.md](config.md) 3절).
+- **`items`:** jsonb 컬럼은 CDC 에서 string 으로 온다. 컨슈머가 한 번 더 파싱한다.
+- **`before`:** UPDATE 에서도 null. `REPLICA IDENTITY DEFAULT` 에서는 PK 외 이전 값을 보내지 않는다.
 
-**이 주문의 시간표** (같은 메시지 안의 시각들):
+**타임라인** (메시지 안의 timestamp):
 
-| 시각 | 경과 | 일 |
+| 시각 | 경과 | 단계 |
 |---|---|---|
-| 07:39:12.750 | 0 | 생성기가 주문을 만듦 (`event_time`) |
-| 07:39:12.762 | +12 ms | Postgres 트랜잭션 커밋 (`source.ts_ms`) |
-| 07:39:12.944 | +194 ms | Debezium 이 WAL 에서 읽어 처리 (`payload.ts_ms`) |
-| 07:39:13.321 | +571 ms | Kafka 에 기록 (`CreateTime`) |
+| 07:39:12.750 | 0 | 주문 생성 (`event_time`) |
+| 07:39:12.762 | +12 ms | Postgres commit (`source.ts_ms`) |
+| 07:39:12.944 | +194 ms | Debezium 처리 (`payload.ts_ms`) |
+| 07:39:13.321 | +571 ms | Kafka 레코드 생성 (`CreateTime`) |
 
-Kafka 직행인 POS 는 이 구간이 수 ms 다. 온라인 주문의 종단 지연이 평소에도 약 0.5초 더 긴 이유가 여기서 보인다.
+POS 직행 경로는 이 구간이 수 ms 다. online e2e 지연이 평소에도 약 0.5초 긴 이유.
 
 ### 2-3. Debezium 은 DB 를 어떻게 읽나
 
@@ -186,17 +184,17 @@ docker compose exec postgres psql -U postgres -d shop \
  dbz_publication | t
 ```
 
-1. **WAL:** Postgres 는 모든 변경을 먼저 WAL(Write-Ahead Log)에 적는다. `wal_level=logical` 이면 이 로그를 "어느 테이블의 어느 행이 어떻게 바뀌었나"로 풀어 읽을 수 있다.
-2. **publication:** `dbz_publication` 은 어떤 테이블의 변경을 내보낼지 정한다. 지금은 모든 테이블이고, Debezium 이 처음 시작할 때 만들었다.
-3. **replication slot:** `debezium` 은 "Debezium 이 어디까지 받아 갔나"를 Postgres 쪽에 기억시키는 표시다. `behind` 는 아직 받아 가지 않은 WAL 양이다.
-   - Debezium(Connect)이 멈추면 `behind` 가 계속 늘고, Postgres 는 그만큼 WAL 을 지우지 못해 디스크가 찬다. CDC 운영에서 가장 흔한 사고 중 하나다.
-4. **Debezium:** Postgres 에 복제본처럼 접속해 이 슬롯으로 변경을 받는다. 변경 하나를 Kafka 메시지 하나로 바꾸고, 주소 규칙(`shop.public.orders` → `orders.cdc`)에 따라 토픽에 넣는다.
+1. **`wal_level=logical`:** WAL 을 row 단위 변경으로 디코딩할 수 있게 한다.
+2. **publication `dbz_publication`:** 변경을 내보낼 테이블 범위. Debezium 이 기동 시 생성(지금은 전체 테이블).
+3. **replication slot `debezium`:** Debezium 이 confirm 한 LSN 을 Postgres 가 보관. `behind` = 아직 소비 안 된 WAL 양.
+   - Connect 가 멈추면 slot 이 WAL 을 붙잡아 디스크가 계속 찬다. CDC 운영의 대표적인 사고.
+4. **Debezium:** logical replication 으로 slot 을 구독해 변경 1건 → Kafka 레코드 1건. RegexRouter 로 `shop.public.orders` → `orders.cdc`.
 
-커넥터 상태와 설정:
+커넥터 상태·설정:
 
 ```bash
-curl -s localhost:8083/connectors/shop-cdc/status    # RUNNING 이어야 한다
-cat infra/connect/shop-connector.json                # 등록한 설정
+curl -s localhost:8083/connectors/shop-cdc/status    # connector·task 모두 RUNNING
+cat infra/connect/shop-connector.json
 ```
 
 ---
@@ -205,19 +203,19 @@ cat infra/connect/shop-connector.json                # 등록한 설정
 
 ### 3-1. 무엇을 하나
 
-[`AggregatorMain.java`](../apps/src/main/java/lab/insight/aggregator/AggregatorMain.java) 가 다음을 반복한다.
+[`AggregatorMain.java`](../apps/src/main/java/lab/insight/aggregator/AggregatorMain.java) 루프:
 
-1. `consumer.poll()`: `pos.sales` 와 `orders.cdc` 에서 메시지 묶음을 받는다.
-2. 메시지마다 해석한다.
-   - POS 는 그대로 `+수량, +금액`.
-   - CDC 는 `op=c` 이고 `PAID` 면 품목마다 더한다. `op=u` 이고 `CANCELLED`/`REFUNDED` 면 뺀다.
-3. (브랜드, 상품, 분, 채널) 별로 합친다.
-4. [`SinkWriter.java`](../apps/src/main/java/lab/insight/aggregator/SinkWriter.java) 가 `insights.brand_sales_minute` 에 한 트랜잭션으로 더한다(`INSERT ... ON CONFLICT DO UPDATE SET qty = qty + ...`).
-5. 다음 `poll()`. 읽은 위치(오프셋)는 Kafka 기본값인 자동 커밋이 5초마다 저장한다.
+1. `poll()`: `pos.sales`, `orders.cdc` 구독
+2. 레코드 해석
+   - POS: `+qty, +amount`
+   - CDC: `op=c` & `PAID` → 품목별 가산, `op=u` & `CANCELLED`/`REFUNDED` → 차감
+3. (브랜드, 상품, 분, 채널) 키로 배치 내 집계
+4. [`SinkWriter.java`](../apps/src/main/java/lab/insight/aggregator/SinkWriter.java): 1 트랜잭션 upsert (`ON CONFLICT DO UPDATE SET qty = qty + ...`)
+5. 오프셋은 기본값 auto commit (5초 주기)
 
 ### 3-2. 결과 확인
 
-위 주문의 품목(브랜드 1, 상품 2001·10001)이 들어간 07:39 분 행:
+위 주문 품목(브랜드 1, 상품 2001·10001)의 07:39 행:
 
 ```bash
 docker compose exec postgres psql -U postgres -d insights -c \
@@ -234,7 +232,7 @@ docker compose exec postgres psql -U postgres -d insights -c \
         1 |      10001 | 2026-12-09 07:39:00+00 | pos     |  49 | 661500 | 07:39:19.413
 ```
 
-같은 브랜드·상품·분에 온라인(주문 DB 경로)과 매장(POS 경로) 판매가 나란히 쌓인다. 위 주문의 수량(1개, 2개)도 이 합계에 들어 있다. 그 분이 끝날 때까지 `updated_at` 이 계속 바뀐다. 이것이 데이터 상품 1 "브랜드 실시간 판매 현황"이다.
+같은 (브랜드, 상품, 분) 에 online·pos 가 별도 row 로 쌓인다. 위 주문 수량(1, 2)도 포함. 분이 끝날 때까지 `updated_at` 이 갱신된다. 데이터 상품 1 "브랜드 실시간 판매 현황"의 실체.
 
 ### 3-3. 컨슈머가 어디까지 읽었나
 
@@ -249,13 +247,8 @@ sales-aggregator orders.cdc  1          94126           94126           0    agg
 ...
 ```
 
-| 칸 | 뜻 |
-|---|---|
-| `LOG-END-OFFSET` | 파티션에 마지막으로 들어온 메시지 번호 |
-| `CURRENT-OFFSET` | 컨슈머가 커밋한(다 처리했다고 저장한) 위치 |
-| `LAG` | 둘의 차이 = 아직 처리 못 한 메시지 수. 컨슈머가 따라가지 못하면 늘어난다 |
-
-컨슈머가 1대라 12개 파티션(두 토픽 × 6)을 모두 맡고 있다. `make consumers N=3` 으로 늘리면 파티션이 나뉘어 `CLIENT-ID` 가 세 종류로 보인다(리밸런싱).
+- `LAG` = `LOG-END-OFFSET` − `CURRENT-OFFSET`(커밋 오프셋).
+- 컨슈머 1대가 12개 파티션(2 토픽 × 6)을 전부 할당받은 상태. `make consumers N=3` 이면 리밸런싱 후 4개씩 나뉜다.
 
 ---
 
@@ -275,41 +268,41 @@ make verify
 결과: 일치
 ```
 
-2분 전까지 구간에서 원천 합계와 결과 합계를 비교한다. 원천은 주문 DB 의 결제 품목에서 취소·환불을 뺀 값과 POS 발행 기록이다. 메시지가 빠지거나(유실) 두 번 처리되면(중복) 여기서 차이가 난다.
+now − 2분(grace) 이전 구간에서 원천과 결과를 브랜드별로 비교한다. 원천은 online = `orders` 의 PAID − 취소·환불, pos = 발행 기록. 유실·중복이 있으면 diff 가 생긴다.
 
 ---
 
 ## 5. 같은 흐름을 대시보드에서 보기
 
-http://localhost:3000 의 "계층별" 대시보드는 위 흐름 순서대로 줄이 놓여 있다.
+http://localhost:3000 "계층별" 대시보드의 row 가 위 흐름 순서다.
 
-| 대시보드 줄 | 이 문서의 단계 | 먼저 볼 것 |
+| row | 절 | 먼저 볼 것 |
 |---|---|---|
-| 부하 생성기 | 1-1, 2-1 | 목표 vs 실제 유량이 겹치는가 |
+| 부하 생성기 | 1-1, 2-1 | 목표 vs 실제 유량 |
 | 프로듀서 | 1-1 `send()` | `batch-size-avg`, `record-queue-time-avg` |
 | 브로커 | 1-3 | 브로커별 BytesIn, 요청 핸들러 유휴율, URP |
 | 컨슈머 | 3-3 | 파티션별 lag, poll 간격 |
 | 싱크 | 3-1 ④ | 쓰기 지연 |
-| 종단 지연 | 2-2 시간표 전체 | online vs pos p99, Debezium 지연 |
+| 종단 지연 | 2-2 타임라인 | online vs pos p99, Debezium ms behind source |
 
 ---
 
-## 6. 직접 해 보기 (각 5분, 끝나면 원래대로)
+## 6. 해 볼 것 (각 5분, 끝나면 원복)
 
-1. **컨슈머를 멈추면:** `docker compose stop aggregator` 를 실행하고 1분 뒤 `make lag` 를 본다. LAG 가 쌓인다. `docker compose start aggregator` 로 다시 켜면 CURRENT-OFFSET 이 따라잡는다. 그 뒤 `make verify` 가 여전히 일치하는지 확인한다.
-2. **Debezium 을 멈추면:** `docker compose stop connect` 를 실행하고 2-3 의 슬롯 쿼리에서 `behind` 가 늘어나는 것을 본다. Grafana 종단 지연에서는 online 만 멈추고 pos 는 그대로다. `docker compose start connect` 로 다시 켠다.
-3. **브로커 하나를 멈추면:** `make broker-stop N=2` 를 실행하고 1-3 의 `--describe` 에서 Isr 에 2가 빠진 것과 리더가 옮겨 간 것을 본다. `make broker-start N=2`.
+1. **컨슈머 정지:** `docker compose stop aggregator` → 1분 뒤 `make lag` 에서 LAG 증가 → `start` 후 따라잡는지, `make verify` 가 여전히 일치하는지.
+2. **Connect 정지:** `docker compose stop connect` → 2-3 slot 쿼리에서 `behind` 증가, Grafana 에서 online 만 멈추고 pos 는 정상 → `start`.
+3. **브로커 정지:** `make broker-stop N=2` → 1-3 `--describe` 에서 ISR 축소·리더 이동 확인 → `make broker-start N=2`.
 
 ## 코드 지도
 
 | 단계 | 파일 |
 |---|---|
-| 유량 제어 (몇 건 보낼지) | [`generator/RateLoop.java`](../apps/src/main/java/lab/insight/generator/RateLoop.java), [`LoadProfile.java`](../apps/src/main/java/lab/insight/generator/LoadProfile.java) |
-| Kafka 로 보내기 (앱·POS·광고) | [`generator/KafkaEmitter.java`](../apps/src/main/java/lab/insight/generator/KafkaEmitter.java) |
-| DB 에 쓰기 (주문·재고) | [`generator/OrdersEmitter.java`](../apps/src/main/java/lab/insight/generator/OrdersEmitter.java), [`InventoryEmitter.java`](../apps/src/main/java/lab/insight/generator/InventoryEmitter.java) |
+| 유량 제어 | [`generator/RateLoop.java`](../apps/src/main/java/lab/insight/generator/RateLoop.java), [`LoadProfile.java`](../apps/src/main/java/lab/insight/generator/LoadProfile.java) |
+| Kafka produce (app·pos·ads) | [`generator/KafkaEmitter.java`](../apps/src/main/java/lab/insight/generator/KafkaEmitter.java) |
+| DB write (orders·inventory) | [`generator/OrdersEmitter.java`](../apps/src/main/java/lab/insight/generator/OrdersEmitter.java), [`InventoryEmitter.java`](../apps/src/main/java/lab/insight/generator/InventoryEmitter.java) |
 | POS 발행 기록 | [`generator/PosLedger.java`](../apps/src/main/java/lab/insight/generator/PosLedger.java) |
 | 클라이언트 설정 주입 | [`common/Config.java`](../apps/src/main/java/lab/insight/common/Config.java), [`common/Kafka.java`](../apps/src/main/java/lab/insight/common/Kafka.java) |
-| 집계 · 결과 쓰기 | [`aggregator/AggregatorMain.java`](../apps/src/main/java/lab/insight/aggregator/AggregatorMain.java), [`SinkWriter.java`](../apps/src/main/java/lab/insight/aggregator/SinkWriter.java) |
+| 집계·sink | [`aggregator/AggregatorMain.java`](../apps/src/main/java/lab/insight/aggregator/AggregatorMain.java), [`SinkWriter.java`](../apps/src/main/java/lab/insight/aggregator/SinkWriter.java) |
 | 정합성 검사 | [`verify/VerifyMain.java`](../apps/src/main/java/lab/insight/verify/VerifyMain.java) |
 | DB 스키마 | [`infra/postgres/init.sql`](../infra/postgres/init.sql) |
 | Debezium 커넥터 | [`infra/connect/shop-connector.json`](../infra/connect/shop-connector.json) |
