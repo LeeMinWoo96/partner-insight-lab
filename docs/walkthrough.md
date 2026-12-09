@@ -83,7 +83,9 @@ Topic: pos.sales  PartitionCount: 6  ReplicationFactor: 3  Configs: min.insync.r
 
 - **Leader:** 해당 파티션 read/write 담당 브로커. 브로커당 2개씩 분산.
 - **Replicas:** RF 3 이라 모든 브로커가 모든 파티션 replica 보유.
-- **Isr:** 리더를 따라잡고 있는 replica. `make broker-stop N=2` 하면 2가 빠지고 URP 가 오른다.
+- **Isr (In-Sync Replicas):** 파티션별로 leader 와 동기화된 replica 목록(leader 포함). follower 가 `replica.lag.time.max.ms`(기본 30초) 안에 leader 를 따라잡지 못하면 빠진다. 브로커가 살아 있어도 복제가 밀리면 빠질 수 있다.
+  - `acks=all` 은 ISR 전원 기록 후 ack, `min.insync.replicas` 는 쓰기를 허용하는 최소 ISR 크기, leader 장애 시 새 leader 는 ISR 에서 선출.
+  - `make broker-stop N=2` 하면 ISR 에서 2가 빠지고 URP(ISR < RF 인 파티션 수)가 오른다.
 - **Configs:** 기본값에서 바꾼 토픽 설정. 이유는 [config.md](config.md) 2절.
 
 ### 1-4. 발행 기록 (정합성 검사의 원천)
