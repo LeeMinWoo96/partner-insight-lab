@@ -801,7 +801,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_record_send_rate{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_record_send_rate{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -856,7 +856,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_batch_size_avg{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_batch_size_avg{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -911,7 +911,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_record_queue_time_avg{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_record_queue_time_avg{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -966,7 +966,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_request_latency_avg{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_request_latency_avg{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -1021,7 +1021,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_compression_rate_avg{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_compression_rate_avg{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -1076,7 +1076,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_records_per_request_avg{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_records_per_request_avg{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -1131,7 +1131,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_record_error_rate{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_record_error_rate{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -1186,7 +1186,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_record_retry_rate{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_record_retry_rate{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }
@@ -1241,7 +1241,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "kafka_producer_producer_metrics_bufferpool_wait_ratio{job=~\"generator|connect\"}",
+     "expr": "kafka_producer_producer_metrics_bufferpool_wait_ratio{job=~\"generator|debezium\"}",
      "legendFormat": "{{client_id}}",
      "refId": "A"
     }

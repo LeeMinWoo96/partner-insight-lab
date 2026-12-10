@@ -189,14 +189,14 @@ docker compose exec postgres psql -U postgres -d shop \
 1. **`wal_level=logical`:** WAL 을 row 단위 변경으로 디코딩할 수 있게 한다.
 2. **publication `dbz_publication`:** 변경을 내보낼 테이블 범위. Debezium 이 기동 시 생성(지금은 전체 테이블).
 3. **replication slot `debezium`:** Debezium 이 confirm 한 LSN 을 Postgres 가 보관. `behind` = 아직 소비 안 된 WAL 양.
-   - Connect 가 멈추면 slot 이 WAL 을 붙잡아 디스크가 계속 찬다. CDC 운영의 대표적인 사고.
+   - Debezium 이 멈추면 slot 이 WAL 을 붙잡아 디스크가 계속 찬다. CDC 운영의 대표적인 사고.
 4. **Debezium:** logical replication 으로 slot 을 구독해 변경 1건 → Kafka 레코드 1건. RegexRouter 로 `shop.public.orders` → `orders.cdc`.
 
 커넥터 상태·설정:
 
 ```bash
 curl -s localhost:8083/connectors/shop-cdc/status    # connector·task 모두 RUNNING
-cat infra/connect/shop-connector.json
+cat infra/debezium/shop-connector.json
 ```
 
 ---
@@ -292,7 +292,7 @@ http://localhost:3000 "계층별" 대시보드의 row 가 위 흐름 순서다.
 ## 6. 해 볼 것 (각 5분, 끝나면 원복)
 
 1. **컨슈머 정지:** `docker compose stop aggregator` → 1분 뒤 `make lag` 에서 LAG 증가 → `start` 후 따라잡는지, `make verify` 가 여전히 일치하는지.
-2. **Connect 정지:** `docker compose stop connect` → 2-3 slot 쿼리에서 `behind` 증가, Grafana 에서 online 만 멈추고 pos 는 정상 → `start`.
+2. **Debezium 정지:** `docker compose stop debezium` → 2-3 slot 쿼리에서 `behind` 증가, Grafana 에서 online 만 멈추고 pos 는 정상 → `start`.
 3. **브로커 정지:** `make broker-stop N=2` → 1-3 `--describe` 에서 ISR 축소·리더 이동 확인 → `make broker-start N=2`.
 
 ## 코드 지도
@@ -307,5 +307,5 @@ http://localhost:3000 "계층별" 대시보드의 row 가 위 흐름 순서다.
 | 집계·sink | [`aggregator/AggregatorMain.java`](../apps/src/main/java/lab/insight/aggregator/AggregatorMain.java), [`SinkWriter.java`](../apps/src/main/java/lab/insight/aggregator/SinkWriter.java) |
 | 정합성 검사 | [`verify/VerifyMain.java`](../apps/src/main/java/lab/insight/verify/VerifyMain.java) |
 | DB 스키마 | [`infra/postgres/init.sql`](../infra/postgres/init.sql) |
-| Debezium 커넥터 | [`infra/connect/shop-connector.json`](../infra/connect/shop-connector.json) |
+| Debezium 커넥터 | [`infra/debezium/shop-connector.json`](../infra/debezium/shop-connector.json) |
 | 토픽 생성 | [`infra/kafka/create-topics.sh`](../infra/kafka/create-topics.sh) |

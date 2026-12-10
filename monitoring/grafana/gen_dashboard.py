@@ -84,7 +84,7 @@ def stat(title, expr, unit="short", w=4, h=4, desc=None, thresholds=None):
 
 R = "[30s]"   # 순간 유량
 R1 = "[1m]"   # 분위수·유휴율
-PROD = 'job=~"generator|connect"'
+PROD = 'job=~"generator|debezium"'
 CONS = 'job="aggregator"'
 GROUP = 'consumergroup="sales-aggregator"'
 
