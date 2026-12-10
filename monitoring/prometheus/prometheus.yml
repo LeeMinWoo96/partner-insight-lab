@@ -13,9 +13,9 @@ scrape_configs:
         target_label: instance
         replacement: "$1"
 
-  - job_name: debezium
+  - job_name: kafka-connect
     static_configs:
-      - targets: ["debezium:9404"]
+      - targets: ["kafka-connect:9404"]
     relabel_configs: *host
 
   # 생성기·집계기: 9404 = Kafka 클라이언트 JMX + JVM, 9405 = 앱 지표

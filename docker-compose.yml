@@ -100,9 +100,9 @@ services:
       retries: 30
 
   # Kafka Connect 워커 + Debezium Postgres 커넥터
-  debezium:
-    build: ./infra/debezium
-    image: partner-insight-lab/debezium:3.7.1
+  kafka-connect:
+    build: ./infra/kafka-connect
+    image: partner-insight-lab/kafka-connect:3.7.1
     depends_on:
       kafka-init: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
@@ -118,13 +118,13 @@ services:
     volumes:
       - ./infra/jmx:/etc/jmx:ro
 
-  # Debezium 커넥터 등록 (한 번 실행 후 종료)
-  debezium-init:
+  # Kafka Connect 에 Debezium 커넥터 등록: REST PUT (한 번 실행 후 종료)
+  kafka-connect-init:
     image: curlimages/curl:8.23.0
-    depends_on: [debezium]
+    depends_on: [kafka-connect]
     entrypoint: ["/bin/sh", "/connector/register.sh"]
     volumes:
-      - ./infra/debezium:/connector:ro
+      - ./infra/kafka-connect:/connector:ro
     restart: "no"
 
   generator:
@@ -132,7 +132,7 @@ services:
     command: ["generator"]
     depends_on:
       kafka-init: { condition: service_completed_successfully }
-      debezium-init: { condition: service_completed_successfully }
+      kafka-connect-init: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
     environment:
       JAVA_OPTS: "-Xms512m -Xmx768m"

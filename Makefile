@@ -72,5 +72,5 @@ dashboard: ## 대시보드 JSON 다시 생성
 urls:
 	@echo "Grafana    http://localhost:3000  (계층별 대시보드가 홈)"
 	@echo "Prometheus http://localhost:9090"
-	@echo "Debezium   http://localhost:8083/connectors/shop-cdc/status"
+	@echo "Connect    http://localhost:8083/connectors/shop-cdc/status"
 	@echo "Kafka      localhost:19092,localhost:29092,localhost:39092 / Postgres localhost:15432 (postgres/postgres)"

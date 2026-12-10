@@ -10,7 +10,7 @@ services:
     # cpus: 1.5
   kafka-2: *broker
   kafka-3: *broker
-  debezium:
+  kafka-connect:
     mem_limit: 1152m      # 힙 최대 1GB. 피크 최대 약 1.3GB(제한 시 캐시 회수)
   postgres:
     mem_limit: 448m

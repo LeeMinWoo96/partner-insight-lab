@@ -118,12 +118,12 @@ Grafana "계층별" 대시보드에서 `make load PROFILE=peak` 를 한 번 돌�
 |---|---|---|
 | `kafka-1` · `kafka-2` · `kafka-3` | Kafka 4.4 브로커 겸 컨트롤러 (KRaft combined) | `localhost:19092` · `29092` · `39092` |
 | `postgres` | Postgres 17. `shop`(원천, `wal_level=logical`) 과 `insights`(결과) DB | `localhost:15432` |
-| `debezium` | Kafka Connect 워커 + Debezium 3.7 Postgres 커넥터 `shop-cdc` | http://localhost:8083 |
+| `kafka-connect` | Kafka Connect 워커. 그 위에서 Debezium 3.7 Postgres 커넥터 `shop-cdc` 가 돈다 | http://localhost:8083 |
 | `generator` | 부하 생성기 (Java 21, 순수 `kafka-clients`) | 지표 :9404 / :9405 |
 | `aggregator` | 집계 컨슈머 (Java 21). `make consumers N=3` 으로 늘린다 | 지표 :9404 / :9405 |
 | `prometheus` · `grafana` | 지표 수집(5초) · 대시보드 | http://localhost:9090 · http://localhost:3000 |
 | `kafka-exporter` · `cadvisor` | 컨슈머 lag · 컨테이너 CPU/메모리/디스크 | - |
-| `kafka-init` · `debezium-init` | 토픽 생성 · 커넥터 등록 (한 번 실행 후 종료) | - |
+| `kafka-init` · `kafka-connect-init` | 토픽 생성 · 커넥터 등록 (한 번 실행 후 종료) | - |
 
 지표 흐름: 브로커·Connect·Java 앱은 JMX exporter 가 Kafka 공식 지표 이름 그대로 내보내고, Prometheus 가 모아 Grafana "계층별" 대시보드(생성기 → 프로듀서 → 브로커 → 컨슈머 → 싱크 → 종단 지연 → 컨테이너)로 보여준다.
 
