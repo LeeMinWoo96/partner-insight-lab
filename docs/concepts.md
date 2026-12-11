@@ -46,6 +46,12 @@ Postgres ◀── [Kafka Connect 프로세스 (worker)] ──▶ Kafka 브로�
   - MySQL: binlog. 처음부터 row 단위 논리 로그.
 - **역할 분담:** 로그를 바깥에서 읽게 하는 기능은 DB 가(logical decoding, slot, binlog), 그것을 이벤트로 만들어 Kafka 로 보내는 건 커넥터가 한다.
 - **스트리밍:** Debezium 이 Postgres 에 replication 모드로 TCP 연결 하나를 열고 `START_REPLICATION SLOT ...` 을 한 번 보내면, 이후 커밋마다 Postgres 가 같은 연결로 변경을 밀어 준다. Debezium 은 주기적으로 받은 LSN 을 보고한다. Postgres 입장에서는 논리 복제 서버가 하나 붙은 것이다(`pg_stat_replication` 에 보임).
+- **LSN 보고와 WAL 정리는 Postgres 내장이다.** replication 연결의 모든 클라이언트(읽기 복제본, SUBSCRIPTION, `pg_recvlogical`, Debezium)가 Standby Status Update 로 write/flush/apply LSN 을 보고한다. slot 이 있으면 slot 위치가 그만큼 전진하고, 체크포인트 때 그 이전 WAL 이 삭제·재활용된다.
+  - Debezium 의 차이는 보고 시점뿐: Kafka 저장 + offset 커밋(`offset.flush.interval.ms`, 기본 60초) 뒤에 보고한다. 그래서 slot `behind` 가 평소에도 수 MB 남는다.
+- **slot 은 소비자마다 하나, WAL 은 가장 뒤처진 slot 기준으로 지운다.** 읽기 복제본이 앞서 보고해도 자기 slot 만 전진하고, Debezium slot 이 아직 못 받은 WAL 은 남는다. 대가로 멈춘 slot 하나가 모두의 WAL 을 붙잡는다(slot 은 소비자가 죽어도 남는다).
+  - slot 없는 physical 복제본은 `wal_keep_size` 만큼만 보호받는다. 더 뒤처지면 `requested WAL segment has already been removed` 로 복제가 끊긴다. logical 복제는 slot 필수.
+  - `max_slot_wal_keep_size`(PG 13+, 기본 -1 무제한): slot 이 붙잡는 WAL 상한. 넘으면 slot 이 무효화(`wal_status=lost`)되고 Debezium 은 재스냅숏해야 한다. DB 디스크를 지키는 대신 CDC 를 깨뜨리는 선택.
+  - 확인: `SELECT slot_name, slot_type, active, restart_lsn, confirmed_flush_lsn, wal_status FROM pg_replication_slots;`
 - **polling 과의 차이:** JDBC source 커넥터 같은 polling 방식(`WHERE updated_at > ?` 반복)은 DELETE 와 조회 사이의 중간 상태를 놓친다.
 - **운영 위험이 반대:** Postgres 는 slot 이 WAL 을 붙잡아 커넥터가 멈추면 **DB 디스크가 찬다.** MySQL 은 binlog 가 보존 기간 뒤 지워져 커넥터가 오래 멈추면 **읽던 위치가 사라진다**(재스냅숏).
 
