@@ -55,6 +55,7 @@ flowchart LR
 - **집계 컨슈머**는 초록색 두 토픽(`pos.sales`, `orders.cdc`)을 읽어 브랜드별 실시간 판매 현황(데이터 상품 1)을 `insights` DB 에 쌓는다. 회색 토픽은 아직 부하로만 쓰인다.
 - **전부 로컬 Docker 컨테이너다.** `make up` 한 번에 뜨고, http://localhost:3000 (Grafana) 에서 계층별 지표를 본다. 실행 방법은 [아래](#실행-방법), 바꾼 설정은 [docs/config.md](docs/config.md).
 - **데이터 한 건이 실제로 어떻게 흐르는지**는 [docs/walkthrough.md](docs/walkthrough.md) 에서 명령어로 직접 따라가 본다.
+- 헷갈리기 쉬운 개념(Kafka Connect 와 Debezium, 로그 기반 CDC, ISR·leader 선출)은 [docs/concepts.md](docs/concepts.md) 에 정리했다.
 
 | 단계 | 상태 |
 |---|---|
