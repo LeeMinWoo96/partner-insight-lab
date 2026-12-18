@@ -81,3 +81,23 @@ Postgres ◀── [Kafka Connect 프로세스 (worker)] ──▶ Kafka 브로�
 - producer 가 받는 응답은 ack(저장된 파티션·offset 또는 에러)뿐이다. 컨슈머가 처리했는지는 모른다. producer 와 consumer 는 서로를 모른다.
 - consumer 는 pull(Fetch 요청)이다. 그래서 느리면 브로커에 쌓이고, 그게 lag 이다.
 - 용어: 일반 pub/sub 의 publish/subscribe 를 Kafka API·지표는 produce/consume 으로 부른다.
+- **구간별 push/pull** (CDC 경로):
+
+  | 구간 | 방식 | 누가 움직이나 |
+  |---|---|---|
+  | Postgres → Debezium | push | 커밋하면 walsender 가 깨어나 열린 replication 연결로 변경을 보낸다 |
+  | Debezium → Connect 워커 | pull | 스트리밍 스레드가 내부 큐에 넣고, 워커가 `task.poll()` 로 꺼낸다(`poll.interval.ms` 간격) |
+  | Connect 워커 → Kafka | push | 워커 안의 producer 가 produce, ack 를 받는다 |
+  | Kafka → 컨슈머 | pull | 컨슈머가 Fetch 요청 |
+
+  Kafka 는 저장소라 Postgres 를 직접 보지 않는다. Postgres 쪽이 이벤트 방식이고, Kafka 앞뒤는 클라이언트가 요청하는 구조다.
+
+## 더 파볼 것: CDC 유실·중복
+
+- slot 무효화(`wal_status=lost`) 뒤 복구: `snapshot.mode`, incremental snapshot(signal 테이블)으로 구간 메우기
+- slot 모니터링: `pg_replication_slots` 의 `wal_status`(reserved → extended → unreserved → lost), behind 크기 알람
+- 변경 없는 slot 의 WAL 보존: publication 밖 테이블만 바뀌면 slot 이 전진하지 않는다. `heartbeat.interval.ms`, `heartbeat.action.query`
+- offset 과 slot 불일치: offset 토픽 유실, 커넥터 이름 변경 시 재스냅숏 또는 중복
+- 전달 보장: 기본 at-least-once. 재시작 시 중복이 나므로 컨슈머 멱등 처리. Connect `exactly.once.source.support`
+- primary failover: slot 이 standby 로 안 넘어가면 유실. PG 17 failover slot(`failover`, `sync_replication_slots`)
+- 큰 트랜잭션: `logical_decoding_work_mem` 초과 시 디스크 spill, 커밋 시점에 몰아서 전송
